@@ -29,7 +29,34 @@ from isaaclab.sensors import ContactSensor
 if TYPE_CHECKING:
     from legged_lab.envs.base.base_env import BaseEnv
     from legged_lab.envs.tienkung.tienkung_env import TienKungEnv
+    from legged_lab.envs.ultra.ultra_env import UltraEnv
 
+def ankle_roll_action(env: UltraEnv) -> torch.Tensor:
+    return torch.sum(torch.abs(env.action[:, [env.ankle_joint_ids[2], env.ankle_joint_ids[3]]]), dim=1)
+
+def track_lin_vel_x_yaw_frame_exp(
+    env: BaseEnv,
+    std: float,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+) -> torch.Tensor:
+    asset: Articulation = env.scene[asset_cfg.name]
+    vel_yaw = math_utils.quat_rotate_inverse(
+        math_utils.yaw_quat(asset.data.root_quat_w), asset.data.root_lin_vel_w[:, :3]
+    )
+    lin_vel_error_x = torch.abs(env.command_generator.command[:, 0] - vel_yaw[:, 0])
+    return torch.exp(-lin_vel_error_x / std**2)
+
+def track_lin_vel_y_yaw_frame_exp(
+    env: BaseEnv,
+    std: float,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+) -> torch.Tensor:
+    asset: Articulation = env.scene[asset_cfg.name]
+    vel_yaw = math_utils.quat_rotate_inverse(
+        math_utils.yaw_quat(asset.data.root_quat_w), asset.data.root_lin_vel_w[:, :3]
+    )
+    lin_vel_error_y = torch.abs(env.command_generator.command[:, 1] - vel_yaw[:, 1])
+    return torch.exp(-lin_vel_error_y / std**2)
 
 def track_lin_vel_xy_yaw_frame_exp(
     env: BaseEnv | TienKungEnv, std: float, asset_cfg: SceneEntityCfg = SceneEntityCfg("robot")

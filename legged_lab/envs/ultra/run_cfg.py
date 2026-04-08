@@ -1,24 +1,5 @@
-# Copyright (c) 2021-2024, The RSL-RL Project Developers.
-# All rights reserved.
-# Original code is licensed under the BSD-3-Clause license.
-#
-# Copyright (c) 2022-2025, The Isaac Lab Project Developers.
-# All rights reserved.
-#
-# Copyright (c) 2025-2026, The Legged Lab Project Developers.
-# All rights reserved.
-#
-# Copyright (c) 2025-2026, The TienKung-Lab Project Developers.
-# All rights reserved.
-# Modifications are licensed under the BSD-3-Clause license.
-#
-# This file contains code derived from the RSL-RL, Isaac Lab, and Legged Lab Projects,
-# with additional modifications by the TienKung-Lab Project,
-# and is distributed under the BSD-3-Clause license.
-
 import math
 
-from isaaclab.envs import ViewerCfg
 from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import RewardTermCfg as RewTerm
 from isaaclab.managers import SceneEntityCfg
@@ -51,92 +32,42 @@ from legged_lab.envs.base.base_config import (
 )
 from legged_lab.terrains import GRAVEL_TERRAINS_CFG, ROUGH_TERRAINS_CFG  # noqa:F401
 
-
 @configclass
 class GaitCfg:
-    gait_air_ratio_l: float = 0.38
-    gait_air_ratio_r: float = 0.38
-    gait_phase_offset_l: float = 0.38
-    gait_phase_offset_r: float = 0.88
-    gait_cycle: float = 0.85
-
+    gait_air_ratio_l: float = 0.6
+    gait_air_ratio_r: float = 0.6
+    gait_phase_offset_l: float = 0.6
+    gait_phase_offset_r: float = 0.1
+    gait_cycle: float = 0.5
 
 @configclass
-class UltraRewardCfg:
-    # Task reward
-    stand_still = RewTerm(
-        func=mdp.stand_still,
-        params={
-            "target_angles": [
-                0.0,
-                -0.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                -0.3,
-                -0.3,
-                -0.25,
-                -0.25,
-                0.5,
-                0.5,
-                -0.25,
-                -0.25,
-                -0.0,
-                0.0,
-            ],
-            "style_mask": [0],
-        },
-        weight=10.0,
-    )
-    track_lin_vel_xy_exp = RewTerm(
-        func=mdp.track_lin_vel_xy_yaw_frame_exp, weight=1.0, params={"std": 0.5, "style_mask": [1, 2]}
-    )
-    track_lin_vel_x_yaw_frame_exp = RewTerm(
-        func=mdp.track_lin_vel_x_yaw_frame_exp, weight=2.0, params={"std": 0.5, "style_mask": [1, 2]}
-    )
-    track_lin_vel_y_yaw_frame_exp = RewTerm(
-        func=mdp.track_lin_vel_y_yaw_frame_exp, weight=2.0, params={"std": 0.3, "style_mask": [1, 2]}
-    )
-    track_ang_vel_z_exp = RewTerm(
-        func=mdp.track_ang_vel_z_world_exp, weight=3.0, params={"std": 0.3, "style_mask": [1, 2]}
-    )
+class UltraRunRewardCfg:
+    track_lin_vel_x_exp = RewTerm(func=mdp.track_lin_vel_x_yaw_frame_exp, weight=2.3, params={"std": 0.5})
+    track_lin_vel_y_exp = RewTerm(func=mdp.track_lin_vel_y_yaw_frame_exp, weight=1.8, params={"std": 0.3})
+    track_ang_vel_z_exp = RewTerm(func=mdp.track_ang_vel_z_world_exp, weight=1.0, params={"std": 0.3})
     termination_penalty = RewTerm(func=mdp.is_terminated, weight=-200.0)
-    # Regularization reward
+
+    lin_vel_z_l2 = RewTerm(func=mdp.lin_vel_z_l2, weight=-0.5)
+    ang_vel_xy_l2 = RewTerm(func=mdp.ang_vel_xy_l2, weight=-0.05)
     energy = RewTerm(func=mdp.energy, weight=-1e-3)
     dof_acc_l2 = RewTerm(func=mdp.joint_acc_l2, weight=-2.5e-7)
     action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-0.01)
     dof_pos_limits = RewTerm(func=mdp.joint_pos_limits, weight=-2.0)
-
-    ankle_torque = RewTerm(func=mdp.ankle_torque, weight=-0.0005)
-    hip_roll_action = RewTerm(func=mdp.hip_roll_action, weight=-1.0)
-    hip_yaw_action = RewTerm(func=mdp.hip_yaw_action, weight=-1.0)
-    feet_y_distance = RewTerm(func=mdp.feet_y_distance, weight=-2.0, params={"distance": 0.27})
-    ankle_roll_action = RewTerm(func=mdp.ankle_roll_action, weight=-0.6)
-    # Stability & Posture reward
-    base_height = RewTerm(
-        func=mdp.base_height, weight=3.0, params={"std": 0.5, "target_height": 1.15, "style_mask": [0]}
-    )
-    lin_vel_z_l2 = RewTerm(func=mdp.lin_vel_z_l2, weight=-1.0, params={"style_mask": [0, 1]})
-    ang_vel_xy_l2 = RewTerm(func=mdp.ang_vel_xy_l2, weight=-0.05)
-    body_orientation_l2 = RewTerm(
-        func=mdp.body_orientation_l2, params={"asset_cfg": SceneEntityCfg("robot", body_names="pelvis")}, weight=-1.0
-    )
-    body_orientation_positive_l2 = RewTerm(
-        func=mdp.body_orientation_positive_l2,
-        params={"asset_cfg": SceneEntityCfg("robot", body_names="pelvis")},
-        weight=1.0,
-    )
-    flat_orientation_l2 = RewTerm(func=mdp.flat_orientation_l2, weight=-1.0)
-    # Style reward
     undesired_contacts = RewTerm(
         func=mdp.undesired_contacts,
         weight=-1.0,
         params={
-            "sensor_cfg": SceneEntityCfg("contact_sensor", body_names="(?!.*ankle.*).*"),
+            "sensor_cfg": SceneEntityCfg(
+                "contact_sensor", body_names=["knee_pitch.*", "shoulder_pitch.*", "elbow_pitch.*", "pelvis"]
+            ),
             "threshold": 1.0,
         },
     )
+    body_orientation_l2 = RewTerm(
+        func=mdp.body_orientation_l2, params={"asset_cfg": SceneEntityCfg("robot", body_names="pelvis")}, weight=-2.0
+    )
+    flat_orientation_l2 = RewTerm(func=mdp.flat_orientation_l2, weight=-1.0)
+
     feet_slide = RewTerm(
         func=mdp.feet_slide,
         weight=-0.25,
@@ -164,25 +95,124 @@ class UltraRewardCfg:
         weight=-2.0,
         params={"sensor_cfg": SceneEntityCfg("contact_sensor", body_names=["ankle_roll.*"])},
     )
-    # Gait perio reward
-    gait_feet_frc_perio = RewTerm(func=mdp.gait_feet_frc_perio, weight=1.0, params={"style_mask": [1, 2]})
-    gait_feet_spd_perio = RewTerm(func=mdp.gait_feet_spd_perio, weight=1.0, params={"style_mask": [1, 2]})
-    gait_feet_frc_support_perio = RewTerm(
-        func=mdp.gait_feet_frc_support_perio, weight=0.6, params={"style_mask": [1, 2]}
+
+    joint_deviation_hip = RewTerm(
+        func=mdp.joint_deviation_l1,
+        weight=-0.15,
+        params={
+            "asset_cfg": SceneEntityCfg(
+                "robot",
+                joint_names=[
+                    "hip_yaw_.*_joint",
+                    "hip_roll_.*_joint",
+                    "shoulder_pitch_.*_joint",
+                    "elbow_pitch_.*_joint",
+                ],
+            )
+        },
+    )
+    joint_deviation_legs = RewTerm(
+        func=mdp.joint_deviation_l1,
+        weight=-0.02,
+        params={
+            "asset_cfg": SceneEntityCfg(
+                "robot",
+                joint_names=[
+                    "hip_pitch_.*_joint",
+                    "knee_pitch_.*_joint",
+                    "ankle_pitch_.*_joint",
+                    "ankle_roll_.*_joint",
+                ],
+            )
+        },
+    )
+
+    gait_feet_frc_perio = RewTerm(func=mdp.gait_feet_frc_perio, weight=1.0, params={"delta_t": 0.02})
+    gait_feet_spd_perio = RewTerm(func=mdp.gait_feet_spd_perio, weight=1.0, params={"delta_t": 0.02})
+
+    ankle_torque = RewTerm(func=mdp.ankle_torque, weight=-0.0005)
+    ankle_action = RewTerm(func=mdp.ankle_action, weight=-0.001)
+    hip_roll_action = RewTerm(func=mdp.hip_roll_action, weight=-1.0)
+    hip_yaw_action = RewTerm(func=mdp.hip_yaw_action, weight=-1.0)
+    feet_y_distance = RewTerm(func=mdp.feet_y_distance, weight=-2.0, params={"distance": 0.27})
+
+
+@configclass
+class UltraRunEventCfg(EventCfg):
+    randomize_leg_actuator_gains = EventTerm(
+        func=mdp.randomize_actuator_gains,
+        mode="startup",
+        params={
+            "asset_cfg": SceneEntityCfg(
+                "robot",
+                joint_names=[
+                    "hip_roll_.*_joint",
+                    "hip_pitch_.*_joint",
+                    "hip_yaw_.*_joint",
+                    "knee_pitch_.*_joint",
+                ],
+            ),
+            "stiffness_distribution_params": (0.95, 1.05),
+            "damping_distribution_params": (0.95, 1.05),
+            "operation": "scale",
+            "distribution": "uniform",
+        },
+    )
+    randomize_feet_actuator_gains = EventTerm(
+        func=mdp.randomize_actuator_gains,
+        mode="startup",
+        params={
+            "asset_cfg": SceneEntityCfg(
+                "robot",
+                joint_names=[
+                    "ankle_pitch_.*_joint",
+                    "ankle_roll_.*_joint",
+                ],
+            ),
+            "stiffness_distribution_params": (0.95, 1.05),
+            "damping_distribution_params": (0.95, 1.05),
+            "operation": "scale",
+            "distribution": "uniform",
+        },
+    )
+    randomize_leg_effort_limits = EventTerm(
+        func=mdp.randomize_joint_effort_limits,
+        mode="startup",
+        params={
+            "asset_cfg": SceneEntityCfg(
+                "robot",
+                joint_names=[
+                    "hip_roll_.*_joint",
+                    "hip_pitch_.*_joint",
+                    "hip_yaw_.*_joint",
+                    "knee_pitch_.*_joint",
+                ],
+            ),
+            "effort_limit_distribution_params": (0.95, 1.05),
+            "operation": "scale",
+            "distribution": "uniform",
+        },
+    )
+    randomize_feet_effort_limits = EventTerm(
+        func=mdp.randomize_joint_effort_limits,
+        mode="startup",
+        params={
+            "asset_cfg": SceneEntityCfg(
+                "robot",
+                joint_names=[
+                    "ankle_pitch_.*_joint",
+                    "ankle_roll_.*_joint",
+                ],
+            ),
+            "effort_limit_distribution_params": (0.95, 1.05),
+            "operation": "scale",
+            "distribution": "uniform",
+        },
     )
 
 
 @configclass
-class UltraMotionEnvCfg:
-    viewer: ViewerCfg = ViewerCfg(
-        origin_type="asset_body",
-        env_index=0,
-        asset_name="robot",
-        body_name="pelvis",
-        eye=(5.0, 0.0, 2.0),
-        lookat=(0.0, 0.0, 0.0),
-    )
-    num_styles = 3
+class UltraRunFlatEnvCfg:
     amp_motion_files_display = ["legged_lab/envs/ultra/datasets/motion_visualization/run.txt"]
     device: str = "cuda:0"
     scene: BaseSceneCfg = BaseSceneCfg(
@@ -192,8 +222,6 @@ class UltraMotionEnvCfg:
         robot=ULTRA_CFG,
         terrain_type="generator",
         terrain_generator=GRAVEL_TERRAINS_CFG,
-        # terrain_type="plane",
-        # terrain_generator= None,
         max_init_terrain_level=5,
         height_scanner=HeightScannerCfg(
             enable_height_scan=False,
@@ -201,7 +229,7 @@ class UltraMotionEnvCfg:
             resolution=0.1,
             size=(1.6, 1.0),
             debug_vis=False,
-            drift_range=(0.0, 0.0),  # (0.3, 0.3)
+            drift_range=(0.0, 0.0),
         ),
     )
     robot: RobotCfg = RobotCfg(
@@ -209,9 +237,9 @@ class UltraMotionEnvCfg:
         critic_obs_history_length=10,
         action_scale=0.25,
         terminate_contacts_body_names=["knee_pitch.*", "shoulder_pitch.*", "elbow_pitch.*", "pelvis"],
-        feet_body_names=[".*ankle_roll.*"],
+        feet_body_names=["ankle_roll.*"],
     )
-    reward = UltraRewardCfg()
+    reward = UltraRunRewardCfg()
     gait = GaitCfg()
     normalization: NormalizationCfg = NormalizationCfg(
         obs_scales=ObsScalesCfg(
@@ -234,9 +262,9 @@ class UltraMotionEnvCfg:
         rel_heading_envs=1.0,
         heading_command=True,
         heading_control_stiffness=0.5,
-        debug_vis=False,
+        debug_vis=True,
         ranges=CommandRangesCfg(
-            lin_vel_x=(-0.6, 2.0), lin_vel_y=(-0.5, 0.5), ang_vel_z=(-1.57, 1.57), heading=(-math.pi, math.pi)
+            lin_vel_x=(-0.6, 3.8), lin_vel_y=(-0.5, 0.5), ang_vel_z=(-1.57, 1.57), heading=(-math.pi, math.pi)
         ),
     )
     noise: NoiseCfg = NoiseCfg(
@@ -250,18 +278,7 @@ class UltraMotionEnvCfg:
         ),
     )
     domain_rand: DomainRandCfg = DomainRandCfg(
-        events=EventCfg(
-            physics_material=EventTerm(
-                func=mdp.randomize_rigid_body_material,
-                mode="startup",
-                params={
-                    "asset_cfg": SceneEntityCfg("robot", body_names=".*"),
-                    "static_friction_range": (0.6, 1.0),
-                    "dynamic_friction_range": (0.4, 0.8),
-                    "restitution_range": (0.0, 0.005),
-                    "num_buckets": 64,
-                },
-            ),
+        events=UltraRunEventCfg(
             add_base_mass=EventTerm(
                 func=mdp.randomize_rigid_body_mass,
                 mode="startup",
@@ -301,17 +318,17 @@ class UltraMotionEnvCfg:
                 params={"velocity_range": {"x": (-1.0, 1.0), "y": (-1.0, 1.0)}},
             ),
         ),
-        action_delay=ActionDelayCfg(enable=False, params={"max_delay": 5, "min_delay": 0}),
+        action_delay=ActionDelayCfg(enable=True, params={"max_delay": 2, "min_delay": 0}),
     )
     sim: SimCfg = SimCfg(dt=0.005, decimation=4, physx=PhysxCfg(gpu_max_rigid_patch_count=10 * 2**15))
 
 
 @configclass
-class UltraMotionAgentCfg(RslRlOnPolicyRunnerCfg):
+class UltraRunAgentCfg(RslRlOnPolicyRunnerCfg):
     seed = 42
     device = "cuda:0"
     num_steps_per_env = 24
-    max_iterations = 100000
+    max_iterations = 50000
     empirical_normalization = False
     policy = RslRlPpoActorCriticCfg(
         class_name="ActorCritic",
@@ -322,7 +339,7 @@ class UltraMotionAgentCfg(RslRlOnPolicyRunnerCfg):
         activation="elu",
     )
     algorithm = RslRlPpoAlgorithmCfg(
-        class_name="MULTIAMPPPO",
+        class_name="AMPPPO",
         value_loss_coef=1.0,
         use_clipped_value_loss=True,
         clip_param=0.2,
@@ -336,33 +353,24 @@ class UltraMotionAgentCfg(RslRlOnPolicyRunnerCfg):
         desired_kl=0.01,
         max_grad_norm=1.0,
         normalize_advantage_per_mini_batch=False,
-        symmetry_cfg=None,  # RslRlSymmetryCfg()
-        rnd_cfg=None,  # RslRlRndCfg()
+        symmetry_cfg=None,
+        rnd_cfg=None,
     )
     clip_actions = None
-    save_interval = 500
-    runner_class_name = "MultiAmpOnPolicyRunner"
-    experiment_name = "ultra_motion"
+    save_interval = 100
+    runner_class_name = "AmpOnPolicyRunner"
+    experiment_name = "ultra_run"
     run_name = ""
     logger = "tensorboard"
-    neptune_project = "ultra_motion"
-    wandb_project = "ultra_motion"
+    neptune_project = "ultra_run"
+    wandb_project = "ultra_run"
     resume = False
-    load_run = "2025-12-23_17-18-20"
-    load_checkpoint = "model_5000.pt"
+    load_run = ".*"
+    load_checkpoint = "model_.*.pt"
 
-    # multi amp parameter
-    amp_motion_files_dict = {
-        "style_0": ["legged_lab/envs/ultra/datasets/motion_amp_expert/stand.txt"],
-        "style_1": ["legged_lab/envs/ultra/datasets/motion_amp_expert/walk007.txt"],
-        "style_2": ["legged_lab/envs/ultra/datasets/motion_amp_expert/run.txt"],
-    }
-    amp_reward_coef_dict = {
-        "style_0": 0.0,
-        "style_1": 0.6,
-        "style_2": 0.6,
-    }
-
+    # amp parameter
+    amp_reward_coef = 0.3
+    amp_motion_files = ["legged_lab/envs/ultra/datasets/motion_amp_expert/run.txt"]
     amp_num_preload_transitions = 200000
     amp_task_reward_lerp = 0.7
     amp_discr_hidden_dims = [1024, 512, 256]

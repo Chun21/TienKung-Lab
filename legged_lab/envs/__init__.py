@@ -34,6 +34,7 @@ from legged_lab.envs.tienkung.walk_with_sensor_cfg import (
 )
 from legged_lab.envs.ultra.ultra_env import UltraEnv
 from legged_lab.envs.ultra.walk_cfg import UltraWalkAgentCfg, UltraWalkFlatEnvCfg
+from legged_lab.envs.ultra.run_cfg import UltraRunAgentCfg, UltraRunFlatEnvCfg
 from legged_lab.utils.task_registry import task_registry
 
 task_registry.register("walk", TienKungEnv, TienKungWalkFlatEnvCfg(), TienKungWalkAgentCfg())
@@ -45,3 +46,4 @@ task_registry.register(
     "run_with_sensor", TienKungEnv, TienKungRunWithSensorFlatEnvCfg(), TienKungRunWithSensorAgentCfg()
 )
 task_registry.register("ultra_walk", UltraEnv, UltraWalkFlatEnvCfg(), UltraWalkAgentCfg())
+task_registry.register("ultra_run", UltraEnv, UltraRunFlatEnvCfg(), UltraRunAgentCfg())

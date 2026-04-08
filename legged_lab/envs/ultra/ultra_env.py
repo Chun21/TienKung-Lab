@@ -241,6 +241,7 @@ class UltraEnv(VecEnv):
         dof_vel = torch.zeros((self.num_envs, self.robot.num_joints), device=device)
 
         root_pos = visual_motion_frame[:3].clone()
+        root_pos[2] += 0.3
 
         euler = visual_motion_frame[3:6].cpu().numpy()
         quat_xyzw = Rotation.from_euler("XYZ", euler, degrees=False).as_quat()
@@ -254,7 +255,7 @@ class UltraEnv(VecEnv):
         dof_pos[:, self.right_arm_ids] = visual_motion_frame[20:22]
 
         lin_vel = visual_motion_frame[22:25].clone()
-        ang_vel = visual_motion_frame[25:28].clone()
+        ang_vel = torch.zeros_like(lin_vel)
 
         dof_vel[:, self.left_leg_ids] = visual_motion_frame[28:34]
         dof_vel[:, self.right_leg_ids] = visual_motion_frame[34:40]

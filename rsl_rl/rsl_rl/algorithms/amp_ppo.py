@@ -422,6 +422,8 @@ class AMPPPO:
             policy_state, policy_next_state = sample_amp_policy
             expert_state, expert_next_state = sample_amp_expert
             if self.amp_normalizer is not None:
+                policy_state_raw = policy_state
+                expert_state_raw = expert_state
                 with torch.no_grad():
                     policy_state = self.amp_normalizer.normalize_torch(policy_state, self.device)
                     policy_next_state = self.amp_normalizer.normalize_torch(policy_next_state, self.device)
@@ -432,7 +434,7 @@ class AMPPPO:
             expert_loss = torch.nn.MSELoss()(expert_d, torch.ones(expert_d.size(), device=self.device))
             policy_loss = torch.nn.MSELoss()(policy_d, -1 * torch.ones(policy_d.size(), device=self.device))
             amp_loss = 0.5 * (expert_loss + policy_loss)
-            grad_pen_loss = self.discriminator.compute_grad_pen(*sample_amp_expert, lambda_=10)
+            grad_pen_loss = self.discriminator.compute_grad_pen(expert_state, expert_next_state, lambda_=10)
             loss += self.amploss_coef * amp_loss + self.amploss_coef * grad_pen_loss
 
             # Compute the gradients
@@ -452,13 +454,19 @@ class AMPPPO:
             # -- For PPO
             nn.utils.clip_grad_norm_(self.policy.parameters(), self.max_grad_norm)
             self.optimizer.step()
+            # -- Enforce minimum exploration noise
+            if self.min_std is not None:
+                if hasattr(self.policy, "std"):
+                    self.policy.std.data = torch.max(self.policy.std.data, self.min_std)
+                elif hasattr(self.policy, "log_std"):
+                    self.policy.log_std.data = torch.max(self.policy.log_std.data, torch.log(self.min_std))
             # -- For RND
             if self.rnd_optimizer:
                 self.rnd_optimizer.step()
 
             if self.amp_normalizer is not None:
-                self.amp_normalizer.update(policy_state.cpu().numpy())
-                self.amp_normalizer.update(expert_state.cpu().numpy())
+                self.amp_normalizer.update(policy_state_raw.cpu().numpy())
+                self.amp_normalizer.update(expert_state_raw.cpu().numpy())
 
             # Store the losses
             mean_value_loss += value_loss.item()

@@ -20,4 +20,5 @@
 
 from isaaclab.envs.mdp import *
 
+from .domain_randomization import *
 from .rewards import *

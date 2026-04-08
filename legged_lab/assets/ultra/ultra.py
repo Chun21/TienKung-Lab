@@ -81,9 +81,9 @@ ULTRA_CFG = ArticulationCfg(
             ],
             effort_limit_sim={
                 "hip_roll_.*_joint": 235,
-                "hip_pitch_.*_joint": 400,
+                "hip_pitch_.*_joint": 300,
                 "hip_yaw_.*_joint": 150,
-                "knee_pitch_.*_joint": 400,
+                "knee_pitch_.*_joint": 300,
             },
             velocity_limit_sim={
                 "hip_roll_.*_joint": 16.7,
