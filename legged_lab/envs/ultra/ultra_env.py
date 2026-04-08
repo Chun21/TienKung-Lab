@@ -1,3 +1,5 @@
+import os
+
 import isaaclab.sim as sim_utils
 import isaacsim.core.utils.torch as torch_utils  # type: ignore
 import numpy as np
@@ -26,18 +28,19 @@ class UltraEnv(VecEnv):
         cfg: UltraWalkFlatEnvCfg,
         headless,
     ):
+        rank_tag = f"rank={os.getenv('RANK', '0')} local_rank={os.getenv('LOCAL_RANK', '0')}"
         self.cfg: UltraWalkFlatEnvCfg
 
         self.cfg = cfg
         self.headless = headless
-        self.device = self.cfg.device
+        self.device = self.cfg.sim.device
         self.physics_dt = self.cfg.sim.dt
         self.step_dt = self.cfg.sim.decimation * self.cfg.sim.dt
         self.num_envs = self.cfg.scene.num_envs
         self.seed(cfg.scene.seed)
 
         sim_cfg = sim_utils.SimulationCfg(
-            device=cfg.device,
+            device=cfg.sim.device,
             dt=cfg.sim.dt,
             render_interval=cfg.sim.decimation,
             physx=PhysxCfg(gpu_max_rigid_patch_count=cfg.sim.physx.gpu_max_rigid_patch_count),
@@ -49,13 +52,18 @@ class UltraEnv(VecEnv):
             ),
         )
         self.sim = SimulationContext(sim_cfg)
+        print(f"[DEBUG][{rank_tag}][UltraEnv] SimulationContext created on device={cfg.sim.device}", flush=True)
 
-        scene_cfg = SceneCfg(config=cfg.scene, physics_dt=self.physics_dt, step_dt=self.step_dt)
+        scene_cfg = SceneCfg(config=cfg.scene, physics_dt=self.physics_dt, step_dt=self.step_dt, headless=headless)
         self.scene = InteractiveScene(scene_cfg)
+        print(f"[DEBUG][{rank_tag}][UltraEnv] InteractiveScene created", flush=True)
+        print(f"[DEBUG][{rank_tag}][UltraEnv] calling sim.reset()", flush=True)
         self.sim.reset()
+        print(f"[DEBUG][{rank_tag}][UltraEnv] sim.reset() done", flush=True)
 
         self.robot: Articulation = self.scene["robot"]
         self.contact_sensor: ContactSensor = self.scene.sensors["contact_sensor"]
+        print(f"[DEBUG][{rank_tag}][UltraEnv] robot and sensors resolved", flush=True)
 
         if self.cfg.scene.height_scanner.enable_height_scan:
             self.height_scanner: RayCaster = self.scene.sensors["height_scanner"]
@@ -78,18 +86,23 @@ class UltraEnv(VecEnv):
         self.command_generator = UniformVelocityCommand(cfg=command_cfg, env=self)
         self.reward_manager = RewardManager(self.cfg.reward, self)
 
+        print(f"[DEBUG][{rank_tag}][UltraEnv] calling init_buffers()", flush=True)
         self.init_buffers()
+        print(f"[DEBUG][{rank_tag}][UltraEnv] init_buffers() done", flush=True)
 
         env_ids = torch.arange(self.num_envs, device=self.device)
         self.event_manager = EventManager(self.cfg.domain_rand.events, self)
         if "startup" in self.event_manager.available_modes:
             self.event_manager.apply(mode="startup")
+        print(f"[DEBUG][{rank_tag}][UltraEnv] calling reset(env_ids)", flush=True)
         self.reset(env_ids)
+        print(f"[DEBUG][{rank_tag}][UltraEnv] reset(env_ids) done", flush=True)
 
         self.amp_loader_display = AMPLoaderDisplay(
             motion_files=self.cfg.amp_motion_files_display, device=self.device, time_between_frames=self.physics_dt
         )
         self.motion_len = self.amp_loader_display.trajectory_num_frames[0]
+        print(f"[DEBUG][{rank_tag}][UltraEnv] amp loader display ready", flush=True)
 
     def init_buffers(self):
         self.extras = {}

@@ -63,14 +63,14 @@ class TienKungEnv(VecEnv):
 
         self.cfg = cfg
         self.headless = headless
-        self.device = self.cfg.device
+        self.device = self.cfg.sim.device
         self.physics_dt = self.cfg.sim.dt
         self.step_dt = self.cfg.sim.decimation * self.cfg.sim.dt
         self.num_envs = self.cfg.scene.num_envs
         self.seed(cfg.scene.seed)
 
         sim_cfg = sim_utils.SimulationCfg(
-            device=cfg.device,
+            device=cfg.sim.device,
             dt=cfg.sim.dt,
             render_interval=cfg.sim.decimation,
             physx=PhysxCfg(gpu_max_rigid_patch_count=cfg.sim.physx.gpu_max_rigid_patch_count),
@@ -83,7 +83,7 @@ class TienKungEnv(VecEnv):
         )
         self.sim = SimulationContext(sim_cfg)
 
-        scene_cfg = SceneCfg(config=cfg.scene, physics_dt=self.physics_dt, step_dt=self.step_dt)
+        scene_cfg = SceneCfg(config=cfg.scene, physics_dt=self.physics_dt, step_dt=self.step_dt, headless=headless)
         self.scene = InteractiveScene(scene_cfg)
         self.sim.reset()
 

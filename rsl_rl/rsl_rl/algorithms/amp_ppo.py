@@ -30,6 +30,13 @@ from rsl_rl.storage import ReplayBuffer, RolloutStorage
 from rsl_rl.utils import string_to_callable
 
 
+def _set_current_cuda_device(device: str | torch.device):
+    if isinstance(device, torch.device):
+        device = str(device)
+    if isinstance(device, str) and device.startswith("cuda"):
+        torch.cuda.set_device(device)
+
+
 class AMPPPO:
     """Proximal Policy Optimization algorithm (https://arxiv.org/abs/1707.06347)."""
 
@@ -330,6 +337,7 @@ class AMPPPO:
 
                     # Reduce the KL divergence across all GPUs
                     if self.is_multi_gpu:
+                        _set_current_cuda_device(self.device)
                         torch.distributed.all_reduce(kl_mean, op=torch.distributed.ReduceOp.SUM)
                         kl_mean /= self.gpu_world_size
 
@@ -345,6 +353,7 @@ class AMPPPO:
 
                     # Update the learning rate for all GPUs
                     if self.is_multi_gpu:
+                        _set_current_cuda_device(self.device)
                         lr_tensor = torch.tensor(self.learning_rate, device=self.device)
                         torch.distributed.broadcast(lr_tensor, src=0)
                         self.learning_rate = lr_tensor.item()
@@ -524,6 +533,7 @@ class AMPPPO:
 
     def broadcast_parameters(self):
         """Broadcast model parameters to all GPUs."""
+        _set_current_cuda_device(self.device)
         # obtain the model parameters on current GPU
         model_params = [self.policy.state_dict()]
         if self.rnd:
@@ -540,6 +550,7 @@ class AMPPPO:
 
         This function is called after the backward pass to synchronize the gradients across all GPUs.
         """
+        _set_current_cuda_device(self.device)
         # Create a tensor to store the gradients
         grads = [param.grad.view(-1) for param in self.policy.parameters() if param.grad is not None]
         if self.rnd:

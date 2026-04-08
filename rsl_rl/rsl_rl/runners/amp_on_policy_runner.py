@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import inspect
 import os
 import statistics
 import time
@@ -37,6 +38,54 @@ from rsl_rl.modules import (
     StudentTeacherRecurrent,
 )
 from rsl_rl.utils import AMPLoader, Normalizer, store_code_state
+
+
+def _filter_supported_kwargs(target, kwargs: dict, target_name: str) -> dict:
+    """Filter kwargs against a target callable/class signature.
+
+    This keeps the runner compatible with config objects coming from newer Isaac Lab
+    wrappers while using the local vendored rsl_rl implementation.
+    """
+
+    signature = inspect.signature(target.__init__ if inspect.isclass(target) else target)
+    parameters = signature.parameters.values()
+
+    # If the target already accepts arbitrary kwargs, keep the config as-is.
+    if any(param.kind == inspect.Parameter.VAR_KEYWORD for param in parameters):
+        return kwargs
+
+    allowed = {
+        name
+        for name, param in signature.parameters.items()
+        if name != "self" and param.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+    }
+    unsupported = sorted(set(kwargs) - allowed)
+    if unsupported:
+        print(f"[WARNING]: {target_name} got unsupported config entries and they will be ignored: {unsupported}", flush=True)
+
+    return {key: value for key, value in kwargs.items() if key in allowed}
+
+
+def _get_cuda_device_for_local_rank(local_rank: int) -> int:
+    """Resolve the actual CUDA device for a logical LOCAL_RANK."""
+
+    physical_gpu_env = os.getenv("ISAACLAB_PHYSICAL_GPUS", "").strip()
+    if not physical_gpu_env:
+        return local_rank
+
+    try:
+        physical_gpu_ids = [int(token.strip()) for token in physical_gpu_env.split(",") if token.strip()]
+    except ValueError as exc:
+        raise RuntimeError(
+            f"Invalid ISAACLAB_PHYSICAL_GPUS={physical_gpu_env!r}. Expected a comma-separated list of GPU indices."
+        ) from exc
+
+    if local_rank >= len(physical_gpu_ids):
+        raise RuntimeError(
+            f"LOCAL_RANK={local_rank} is out of range for ISAACLAB_PHYSICAL_GPUS={physical_gpu_env!r}."
+        )
+
+    return physical_gpu_ids[local_rank]
 
 
 class AmpOnPolicyRunner:
@@ -126,6 +175,7 @@ class AmpOnPolicyRunner:
 
         # initialize algorithm
         alg_class = eval(self.alg_cfg.pop("class_name"))
+        alg_cfg = _filter_supported_kwargs(alg_class, self.alg_cfg, alg_class.__name__)
         self.alg: AMPPPO = alg_class(
             policy,
             discriminator,
@@ -133,7 +183,7 @@ class AmpOnPolicyRunner:
             amp_normalizer,
             device=self.device,
             min_std=min_std,
-            **self.alg_cfg,
+            **alg_cfg,
             multi_gpu_cfg=self.multi_gpu_cfg,
         )
 
@@ -172,6 +222,7 @@ class AmpOnPolicyRunner:
         self.git_status_repos = [rsl_rl.__file__]
 
     def learn(self, num_learning_iterations: int, init_at_random_ep_len: bool = False):  # noqa: C901
+        rank_tag = f"rank={self.gpu_global_rank} local_rank={self.gpu_local_rank}"
         # initialize writer
         if self.log_dir is not None and self.writer is None and not self.disable_logs:
             # Launch either Tensorboard or Neptune & Tensorboard summary writer(s), default: Tensorboard.
@@ -228,8 +279,15 @@ class AmpOnPolicyRunner:
 
         # Ensure all parameters are in-synced
         if self.is_distributed:
-            print(f"Synchronizing parameters for rank {self.gpu_global_rank}...")
+            torch.cuda.set_device(self.gpu_cuda_device)
+            print(
+                f"[DEBUG][{rank_tag}] before parameter sync current_device={torch.cuda.current_device()} "
+                f"target_device={self.gpu_cuda_device}",
+                flush=True,
+            )
+            print(f"Synchronizing parameters for rank {self.gpu_global_rank}...", flush=True)
             self.alg.broadcast_parameters()
+            print(f"[DEBUG][{rank_tag}] parameter sync done", flush=True)
             # TODO: Do we need to synchronize empirical normalizers?
             #   Right now: No, because they all should converge to the same values "asymptotically".
 
@@ -240,11 +298,15 @@ class AmpOnPolicyRunner:
             start = time.time()
             # Rollout
             with torch.inference_mode():
-                for _ in range(self.num_steps_per_env):
+                for step_idx in range(self.num_steps_per_env):
+                    if it == start_iter and step_idx == 0:
+                        print(f"[DEBUG][{rank_tag}] starting first rollout step", flush=True)
                     # Sample actions
                     actions = self.alg.act(obs, privileged_obs, amp_obs)
                     # Step the environment
                     obs, rewards, dones, infos = self.env.step(actions.to(self.env.device))
+                    if it == start_iter and step_idx == 0:
+                        print(f"[DEBUG][{rank_tag}] first env.step done", flush=True)
                     next_amp_obs = self.env.get_amp_obs_for_expert_trans()
                     # Move to device
                     obs, rewards, dones, next_amp_obs = (
@@ -313,9 +375,13 @@ class AmpOnPolicyRunner:
                 # compute returns
                 if self.training_type == "rl":
                     self.alg.compute_returns(privileged_obs)
+                    if it == start_iter:
+                        print(f"[DEBUG][{rank_tag}] first returns computed", flush=True)
 
             # update policy
             loss_dict = self.alg.update()
+            if it == start_iter:
+                print(f"[DEBUG][{rank_tag}] first update finished", flush=True)
 
             stop = time.time()
             learn_time = stop - start
@@ -448,7 +514,7 @@ class AmpOnPolicyRunner:
             f"""{'ETA:':>{pad}} {time.strftime("%H:%M:%S", time.gmtime(self.tot_time / (locs['it'] - locs['start_iter'] + 1) * (
                                locs['start_iter'] + locs['num_learning_iterations'] - locs['it'])))}\n"""
         )
-        print(log_string)
+        print(log_string, flush=True)
 
     def save(self, path: str, infos=None):
         # -- Save model
@@ -567,6 +633,7 @@ class AmpOnPolicyRunner:
         # get rank and world size
         self.gpu_local_rank = int(os.getenv("LOCAL_RANK", "0"))
         self.gpu_global_rank = int(os.getenv("RANK", "0"))
+        self.gpu_cuda_device = _get_cuda_device_for_local_rank(self.gpu_local_rank)
 
         # make a configuration dictionary
         self.multi_gpu_cfg = {
@@ -576,9 +643,10 @@ class AmpOnPolicyRunner:
         }
 
         # check if user has device specified for local rank
-        if self.device != f"cuda:{self.gpu_local_rank}":
+        if self.device != f"cuda:{self.gpu_cuda_device}":
             raise ValueError(
-                f"Device '{self.device}' does not match expected device for local rank '{self.gpu_local_rank}'."
+                f"Device '{self.device}' does not match expected device 'cuda:{self.gpu_cuda_device}'"
+                f" for local rank '{self.gpu_local_rank}'."
             )
         # validate multi-gpu configuration
         if self.gpu_local_rank >= self.gpu_world_size:
@@ -591,6 +659,7 @@ class AmpOnPolicyRunner:
             )
 
         # initialize torch distributed
+        torch.cuda.set_device(self.gpu_cuda_device)
         torch.distributed.init_process_group(backend="nccl", rank=self.gpu_global_rank, world_size=self.gpu_world_size)
-        # set device to the local rank
-        torch.cuda.set_device(self.gpu_local_rank)
+        # set device to the actual CUDA device used by this rank
+        torch.cuda.set_device(self.gpu_cuda_device)
